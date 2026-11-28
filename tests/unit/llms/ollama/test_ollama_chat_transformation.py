@@ -495,6 +495,36 @@ class TestOllamaToolCalling:
         assert result.choices[0].finish_reason == "stop"
         assert result.choices[0].message.tool_calls is None
 
+    def test_streamed_tool_call_without_arguments_survives_chunk_rebuild(self):
+        iterator = OllamaChatCompletionResponseIterator(streaming_response=iter([]), sync_stream=True)
+        chunks = [
+            iterator.chunk_parser(
+                {
+                    "model": "qwen3:8b",
+                    "message": {
+                        "role": "assistant",
+                        "content": "",
+                        "tool_calls": [{"function": {"name": "get_time", "arguments": {}}}],
+                    },
+                    "done": False,
+                }
+            ),
+            iterator.chunk_parser(
+                {
+                    "model": "qwen3:8b",
+                    "message": {"role": "assistant", "content": ""},
+                    "done": True,
+                    "done_reason": "stop",
+                }
+            ),
+        ]
+
+        rebuilt = litellm.stream_chunk_builder(chunks)
+
+        tool_calls = rebuilt.choices[0].message.tool_calls
+        assert [(call.function.name, call.function.arguments) for call in tool_calls] == [("get_time", "{}")]
+        assert tool_calls[0].id
+
 
 class TestOllamaFinishReasonLength:
     """Tests for done_reason 'length' → finish_reason 'length' mapping.
